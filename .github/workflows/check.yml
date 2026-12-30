@@ -1,0 +1,43 @@
+name: Check page
+
+# Quick sanity check of index.html on every push and pull request:
+# the HTML tags are balanced and the JavaScript has no syntax errors.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check HTML structure and script syntax
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, sys
+          from html.parser import HTMLParser
+          VOID = {"meta", "link", "br", "hr", "img", "input", "source", "wbr"}
+          html = open("index.html", encoding="utf-8").read()
+          class P(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.stack = []
+              def handle_starttag(self, tag, attrs):
+                  if tag not in VOID: self.stack.append(tag)
+              def handle_endtag(self, tag):
+                  if not self.stack or self.stack[-1] != tag:
+                      sys.exit(f"Unbalanced </{tag}> at line {self.getpos()[0]}")
+                  self.stack.pop()
+          p = P(); p.feed(html)
+          if p.stack: sys.exit(f"Unclosed tags: {p.stack}")
+          for i, js in enumerate(re.findall(r"<script>(.*?)</script>", html, re.S)):
+              open(f"/tmp/s{i}.js", "w", encoding="utf-8").write(js)
+              subprocess.run(["node", "--check", f"/tmp/s{i}.js"], check=True)
+          print("index.html looks fine")
+          PY
